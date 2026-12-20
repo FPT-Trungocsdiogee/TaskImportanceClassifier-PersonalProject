@@ -8,6 +8,11 @@ interface Props {
   account: GoogleAccount | null;
   connected: boolean;
   busy: boolean;
+  /** Số công việc đang có sự kiện trên Google Calendar */
+  syncedCount: number;
+  /** Tiến độ khi đang xoá toàn bộ sự kiện */
+  deleteProgress: { done: number; total: number } | null;
+  onDeleteAll: () => void;
   onSignIn: (settings: Settings, hint?: string) => void;
   onSignOut: () => void;
   onSave: (settings: Settings) => void;
@@ -31,6 +36,9 @@ export default function SettingsModal({
   account,
   connected,
   busy,
+  syncedCount,
+  deleteProgress,
+  onDeleteAll,
   onSignIn,
   onSignOut,
   onSave,
@@ -39,9 +47,12 @@ export default function SettingsModal({
   const [urgentHours, setUrgentHours] = useState(String(settings.urgentHours));
   const [threshold, setThreshold] = useState(String(settings.importanceThreshold));
   const [calendarId, setCalendarId] = useState(settings.calendarId);
+  const [autoSync, setAutoSync] = useState(settings.autoSync);
 
   // Sau khi đăng nhập, App có thể tự chọn lịch mặc định
   useEffect(() => setCalendarId(settings.calendarId), [settings.calendarId]);
+  // Xoá toàn bộ sự kiện sẽ tắt gửi tự động
+  useEffect(() => setAutoSync(settings.autoSync), [settings.autoSync]);
 
   function collect(): Settings {
     const hours = Number(urgentHours);
@@ -50,6 +61,7 @@ export default function SettingsModal({
       urgentHours: Number.isFinite(hours) && hours > 0 ? hours : settings.urgentHours,
       importanceThreshold: Number.isFinite(thr) ? Math.max(-10, Math.min(9, Math.round(thr))) : settings.importanceThreshold,
       calendarId,
+      autoSync,
     };
   }
 
@@ -137,6 +149,26 @@ export default function SettingsModal({
                 </label>
               )}
 
+              {!noCalendar && (
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={autoSync}
+                    onChange={(e) => setAutoSync(e.target.checked)}
+                    className="mt-1 h-4 w-4"
+                  />
+                  <span className="text-sm">
+                    Tự động gửi lên Google Calendar
+                    <span className="block text-xs text-slate-500">
+                      {autoSync
+                        ? 'Công việc mới và công việc vừa sửa được gửi lên lịch ngay, không cần bấm nút.'
+                        : 'Chỉ gửi khi bạn bấm 📅 Gửi lên lịch trên từng thẻ, hoặc tích ô khi thêm công việc.'}
+                    </span>
+                  </span>
+                </label>
+              )}
+
               <div className="flex flex-wrap gap-2 text-sm">
                 <button
                   type="button"
@@ -158,6 +190,25 @@ export default function SettingsModal({
                   Đăng xuất
                 </button>
               </div>
+
+              {(syncedCount > 0 || deleteProgress) && (
+                <div className="border-t border-slate-200 pt-3 space-y-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onDeleteAll}
+                    className="rounded-lg border border-rose-200 px-3 py-1.5 text-sm font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    🗑{' '}
+                    {deleteProgress
+                      ? `Đang xoá ${deleteProgress.done}/${deleteProgress.total}…`
+                      : `Xoá tất cả ${syncedCount} sự kiện đã gửi lên lịch`}
+                  </button>
+                  <p className="text-xs text-slate-500">
+                    Chỉ xoá các sự kiện nhắc việc do app tạo từ trình duyệt này; công việc trong app vẫn giữ nguyên.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 

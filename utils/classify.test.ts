@@ -11,7 +11,7 @@ import type { Settings, Task } from '../types';
 
 const HOUR = 3_600_000;
 const NOW = Date.parse('2026-12-20T12:00:00Z');
-const settings: Settings = { urgentHours: 48, importanceThreshold: 0, calendarId: 'primary' };
+const settings: Settings = { urgentHours: 48, importanceThreshold: 0, calendarId: 'primary', autoSync: true };
 
 function task(hoursFromNow: number, importance: number, extra: Partial<Task> = {}): Task {
   return {

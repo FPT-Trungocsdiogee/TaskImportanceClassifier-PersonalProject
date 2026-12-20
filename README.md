@@ -48,13 +48,24 @@ Có hai cách, chọn cách nào cũng được.
 
 1. Bấm **Đăng nhập Google** ở góc trên, chọn tài khoản Google có dùng Google Calendar.
 2. Trong **⚙ Cài đặt**, chọn lịch muốn nhận nhắc nhở (mặc định là lịch chính).
-3. Gửi công việc lên lịch:
-   - bấm **📅 Gửi lên lịch** trên từng thẻ, hoặc
-   - bấm **📅 Gửi tất cả lên lịch** ở thanh trên cùng để gửi mọi việc chưa hoàn thành trong một lần.
-   Khi thêm công việc mới, bạn cũng có thể tích **Gửi nhắc nhở sang Google Calendar** ngay trong form.
 
-Sau đó sự kiện tự cập nhật theo công việc: sửa nội dung hay tích checklist thì lịch đổi theo, hoàn thành thì sự kiện
-đổi thành ✅ và thôi nhắc, xoá công việc thì xoá luôn sự kiện. Gửi lại nhiều lần cũng không tạo sự kiện trùng.
+Xong. **Mọi công việc bạn tạo và sửa đều được tự động gửi lên Google Calendar**, không cần bấm nút:
+
+- Ngay sau khi đăng nhập, các công việc chưa hoàn thành đang có sẵn được gửi lên lịch.
+- Thêm công việc mới: bấm **Lưu** là sự kiện được tạo trên lịch.
+- Sửa nội dung, đổi deadline, đổi điểm quan trọng hay tích checklist: sự kiện trên lịch đổi theo.
+- Hoàn thành: sự kiện đổi thành ✅ và thôi nhắc. Xoá công việc: sự kiện bị xoá theo.
+
+Gửi nhiều lần cũng không tạo sự kiện trùng. Nếu phiên đăng nhập Google đã hết hạn (khoảng 1 giờ), app hiện thông báo
+"… việc chưa được gửi lên Google Calendar"; bấm **Đăng nhập lại để gửi** là xong.
+
+Muốn tự quyết định việc nào lên lịch? Vào **⚙ Cài đặt**, tắt **Tự động gửi lên Google Calendar**. Khi đó chỉ những
+việc bạn bấm **📅 Gửi lên lịch** trên thẻ (hoặc tích ô **Gửi nhắc nhở sang Google Calendar** khi thêm công việc) mới
+được gửi.
+
+Muốn dọn sạch lịch? Trong **⚙ Cài đặt**, bấm **🗑 Xoá tất cả sự kiện đã gửi lên lịch**. App xoá mọi sự kiện nhắc việc do
+app tạo từ trình duyệt này (không đụng tới sự kiện khác của bạn), giữ nguyên các công việc trong app và tự tắt gửi tự
+động để không gửi lại. Thao tác này không hoàn tác được.
 
 Để nhắc nhở hiện trên điện thoại Samsung:
 

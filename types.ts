@@ -50,10 +50,13 @@ export interface Settings {
   importanceThreshold: number;
   /** Lịch nhận nhắc nhở */
   calendarId: string;
+  /** Tự động gửi công việc mới và công việc vừa sửa lên Google Calendar */
+  autoSync: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   urgentHours: 48,
   importanceThreshold: 0,
   calendarId: 'primary',
+  autoSync: true,
 };

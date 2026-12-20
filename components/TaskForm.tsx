@@ -9,6 +9,8 @@ interface Props {
   settings: Settings;
   /** Mô tả lịch sẽ nhận nhắc nhở, null nếu chưa đăng nhập Google hoặc tài khoản không có lịch */
   calendarTarget: string | null;
+  /** Đang bật gửi tự động: không cần ô tích, việc luôn được gửi lên lịch */
+  autoSync: boolean;
   onCancel: () => void;
   onSave: (task: Task, syncCalendar: boolean) => void;
 }
@@ -29,7 +31,7 @@ function importanceLabel(value: number): string {
   return 'Hoàn toàn không quan trọng';
 }
 
-export default function TaskForm({ initial, settings, calendarTarget, onCancel, onSave }: Props) {
+export default function TaskForm({ initial, settings, calendarTarget, autoSync, onCancel, onSave }: Props) {
   const [title, setTitle] = useState(initial?.title ?? '');
   const [deadline, setDeadline] = useState(toLocalInput(initial?.deadline ?? defaultDeadline()));
   const [importance, setImportance] = useState(initial?.importance ?? 5);
@@ -186,23 +188,31 @@ export default function TaskForm({ initial, settings, calendarTarget, onCancel, 
           </div>
         </div>
 
-        <label className={`flex items-start gap-2 ${calendarTarget ? '' : 'opacity-60'}`}>
-          <input
-            type="checkbox"
-            checked={syncCalendar && Boolean(calendarTarget)}
-            disabled={!calendarTarget}
-            onChange={(e) => setSyncCalendar(e.target.checked)}
-            className="mt-1"
-          />
-          <span className="text-sm">
-            Gửi nhắc nhở sang Google Calendar
-            <span className="block text-xs text-slate-500">
-              {calendarTarget
-                ? `Gửi vào ${calendarTarget}. Samsung Calendar sẽ hiện nhắc nhở nếu điện thoại đồng bộ tài khoản này.`
-                : 'Đăng nhập tài khoản Google có Google Calendar (nút ở góc trên) để bật.'}
+        {autoSync && calendarTarget && (
+          <p className="text-xs text-slate-500">
+            📅 Khi lưu, công việc được tự động gửi vào {calendarTarget}. Tắt gửi tự động trong Cài đặt nếu muốn tự chọn.
+          </p>
+        )}
+
+        {!autoSync && (
+          <label className={`flex items-start gap-2 ${calendarTarget ? '' : 'opacity-60'}`}>
+            <input
+              type="checkbox"
+              checked={syncCalendar && Boolean(calendarTarget)}
+              disabled={!calendarTarget}
+              onChange={(e) => setSyncCalendar(e.target.checked)}
+              className="mt-1"
+            />
+            <span className="text-sm">
+              Gửi nhắc nhở sang Google Calendar
+              <span className="block text-xs text-slate-500">
+                {calendarTarget
+                  ? `Gửi vào ${calendarTarget}. Samsung Calendar sẽ hiện nhắc nhở nếu điện thoại đồng bộ tài khoản này.`
+                  : 'Đăng nhập tài khoản Google có Google Calendar (nút ở góc trên) để bật.'}
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+        )}
 
         {preview && (
           <div className={`rounded-xl border px-3 py-2 text-sm ${preview.quadrant.classes.panel}`}>

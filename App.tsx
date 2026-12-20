@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_SETTINGS, type GoogleAccount, type Settings, type Task } from './types';
 import { groupByQuadrant, isDone } from './utils/classify';
 import { QUADRANTS, QUADRANT_ORDER } from './utils/quadrants';
@@ -31,6 +31,12 @@ function contentKey(task: Task): string {
   return JSON.stringify({ title, deadline, importance, checklist, completed });
 }
 
+/** "A", "B", "C" và 2 việc khác */
+function listNames(titles: string[]): string {
+  const names = titles.slice(0, 3).map((n) => `"${n}"`).join(', ');
+  return titles.length > 3 ? `${names} và ${titles.length - 3} việc khác` : names;
+}
+
 function sampleTasks(): Task[] {
   const at = (hours: number) => new Date(Date.now() + hours * HOUR).toISOString();
   const items = (...texts: string[]) => texts.map((text) => ({ id: newId(), text, done: false }));
@@ -53,7 +59,8 @@ export default function App() {
   const [syncingIds, setSyncingIds] = useState<Set<string>>(() => new Set());
   const [connected, setConnected] = useState(hasValidToken());
   const [signingIn, setSigningIn] = useState(false);
-  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
+  /** Tiến độ khi gửi hàng loạt (tự động) hoặc xoá toàn bộ sự kiện */
+  const [bulk, setBulk] = useState<{ action: 'send' | 'delete'; done: number; total: number } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
 
   const tasksRef = useRef(tasks);
@@ -62,6 +69,9 @@ export default function App() {
   settingsRef.current = settings;
   const accountRef = useRef(account);
   accountRef.current = account;
+  const inflight = useRef(new Set<string>());
+  const resyncAfter = useRef(new Set<string>());
+  const bulkRunning = useRef(false);
 
   const googleEnabled = isGoogleLoginEnabled();
   const selectedCalendar = account?.calendars.find((c) => c.id === settings.calendarId) ?? null;
@@ -109,44 +119,169 @@ export default function App() {
       return next;
     });
 
-  /** Gửi một công việc lên lịch; trả về true nếu thành công */
-  const syncTask = useCallback(
-    async (task: Task, interactive: boolean): Promise<boolean> => {
-      setSyncing(task.id, true);
-      const sentKey = contentKey(task);
+  /** Ghi danh sách công việc mới; cập nhật ref ngay để các bước đồng bộ sau đọc được bản mới nhất */
+  function commitTasks(next: Task[]) {
+    tasksRef.current = next;
+    setTasks(next);
+  }
+
+  /** Đã đăng nhập tài khoản có lịch đang chọn (đọc từ ref để dùng được ngay sau khi đăng nhập) */
+  function calendarReadyNow(): boolean {
+    const acc = accountRef.current;
+    return isGoogleLoginEnabled() && Boolean(acc?.calendars.some((c) => c.id === settingsRef.current.calendarId));
+  }
+
+  /**
+   * Gửi một công việc lên lịch; trả về true nếu thành công.
+   * Nếu công việc đang được gửi dở, lần gửi này được xếp hàng để chạy ngay sau đó (tránh tạo sự kiện trùng).
+   */
+  async function syncTask(taskId: string, interactive: boolean): Promise<boolean> {
+    const task = tasksRef.current.find((t) => t.id === taskId);
+    if (!task) return false;
+    if (inflight.current.has(taskId)) {
+      resyncAfter.current.add(taskId);
+      return true;
+    }
+    inflight.current.add(taskId);
+    setSyncing(taskId, true);
+    const sentKey = contentKey(task);
+    try {
+      const { eventId, calendarId } = await upsertEvent(
+        task,
+        settingsRef.current,
+        interactive,
+        accountRef.current?.email
+      );
+      commitTasks(
+        tasksRef.current.map((t) =>
+          t.id === taskId
+            ? {
+                ...t,
+                calendarEventId: eventId,
+                calendarId,
+                calendarSyncedAt: new Date().toISOString(),
+                calendarDirty: contentKey(t) !== sentKey,
+              }
+            : t
+        )
+      );
+      setConnected(true);
+      if (interactive) setToast({ kind: 'ok', text: `Đã gửi "${task.title}" lên Google Calendar.` });
+      return true;
+    } catch (err) {
+      setConnected(hasValidToken());
+      if (interactive) setToast({ kind: 'error', text: (err as Error).message });
+      return false;
+    } finally {
+      inflight.current.delete(taskId);
+      setSyncing(taskId, false);
+      if (resyncAfter.current.delete(taskId) && hasValidToken()) void syncTask(taskId, false);
+    }
+  }
+
+  /** Việc cần gửi: việc chưa xong chưa có trên lịch, và mọi việc có trên lịch nhưng đã thay đổi */
+  function pendingOf(list: Task[]): Task[] {
+    return list.filter((t) => (t.calendarEventId ? t.calendarDirty : !isDone(t)));
+  }
+
+  /**
+   * Gửi tự động mọi việc đang chờ. interactive = true thì mở cửa sổ Google nếu phiên đã hết hạn
+   * (chỉ gọi từ thao tác bấm của người dùng); false thì chỉ chạy khi phiên còn hạn.
+   */
+  async function syncPending(interactive: boolean) {
+    if (bulkRunning.current || !calendarReadyNow()) return;
+    const ids = pendingOf(tasksRef.current).map((t) => t.id);
+    if (ids.length === 0) return;
+    if (interactive) {
       try {
-        const { eventId, calendarId } = await upsertEvent(
-          task,
-          settingsRef.current,
-          interactive,
-          accountRef.current?.email
-        );
-        setTasks((list) =>
-          list.map((t) =>
-            t.id === task.id
-              ? {
-                  ...t,
-                  calendarEventId: eventId,
-                  calendarId,
-                  calendarSyncedAt: new Date().toISOString(),
-                  calendarDirty: contentKey(t) !== sentKey,
-                }
-              : t
-          )
-        );
+        await getAccessToken(true, accountRef.current?.email);
         setConnected(true);
-        if (interactive) setToast({ kind: 'ok', text: `Đã gửi "${task.title}" lên Google Calendar.` });
-        return true;
       } catch (err) {
         setConnected(hasValidToken());
-        if (interactive) setToast({ kind: 'error', text: (err as Error).message });
-        return false;
-      } finally {
-        setSyncing(task.id, false);
+        setToast({ kind: 'error', text: (err as Error).message });
+        return;
       }
-    },
-    [setTasks]
-  );
+    } else if (!hasValidToken()) {
+      return;
+    }
+    bulkRunning.current = true;
+    const failed: string[] = [];
+    setBulk({ action: 'send', done: 0, total: ids.length });
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        const task = tasksRef.current.find((t) => t.id === ids[i]);
+        if (task && !(await syncTask(task.id, false))) failed.push(task.title);
+        setBulk({ action: 'send', done: i + 1, total: ids.length });
+      }
+    } finally {
+      bulkRunning.current = false;
+      setBulk(null);
+    }
+    const sent = ids.length - failed.length;
+    if (failed.length === 0) {
+      setToast({ kind: 'ok', text: `Đã tự động gửi ${sent} công việc lên Google Calendar.` });
+    } else {
+      setToast({ kind: 'error', text: `Đã gửi ${sent}/${ids.length} việc. Chưa gửi được ${listNames(failed)}.` });
+    }
+  }
+
+  /** Xoá mọi sự kiện app đã tạo trên Google Calendar; công việc trong app vẫn giữ nguyên */
+  async function deleteAllEvents() {
+    if (bulkRunning.current) return;
+    const synced = tasksRef.current.filter((t) => t.calendarEventId);
+    if (synced.length === 0) return;
+    const autoNote = settingsRef.current.autoSync
+      ? '\n\nApp sẽ tắt "Tự động gửi lên Google Calendar" để không gửi lại. Bạn có thể bật lại trong Cài đặt.'
+      : '';
+    const ok = window.confirm(
+      `Xoá ${synced.length} sự kiện nhắc việc mà app đã tạo trên Google Calendar?\n\n` +
+        `Các công việc trong app vẫn được giữ nguyên. Không thể hoàn tác.${autoNote}`
+    );
+    if (!ok) return;
+    try {
+      await getAccessToken(true, accountRef.current?.email);
+      setConnected(true);
+    } catch (err) {
+      setConnected(hasValidToken());
+      setToast({ kind: 'error', text: (err as Error).message });
+      return;
+    }
+    if (settingsRef.current.autoSync) applySettings({ ...settingsRef.current, autoSync: false });
+
+    bulkRunning.current = true;
+    const failed: string[] = [];
+    setBulk({ action: 'delete', done: 0, total: synced.length });
+    try {
+      for (let i = 0; i < synced.length; i++) {
+        const task = synced[i];
+        setSyncing(task.id, true);
+        try {
+          await deleteEvent(task, settingsRef.current, accountRef.current?.email);
+          commitTasks(
+            tasksRef.current.map((t) =>
+              t.id === task.id
+                ? { ...t, calendarEventId: undefined, calendarId: undefined, calendarSyncedAt: undefined, calendarDirty: false }
+                : t
+            )
+          );
+        } catch {
+          failed.push(task.title);
+        } finally {
+          setSyncing(task.id, false);
+        }
+        setBulk({ action: 'delete', done: i + 1, total: synced.length });
+      }
+    } finally {
+      bulkRunning.current = false;
+      setBulk(null);
+    }
+    const removed = synced.length - failed.length;
+    if (failed.length === 0) {
+      setToast({ kind: 'ok', text: `Đã xoá ${removed} sự kiện khỏi Google Calendar.` });
+    } else {
+      setToast({ kind: 'error', text: `Đã xoá ${removed}/${synced.length} sự kiện. Chưa xoá được ${listNames(failed)}.` });
+    }
+  }
 
   /** Đổi cài đặt; nếu đổi lịch hoặc ngưỡng phân loại thì các sự kiện đã gửi cần cập nhật */
   function applySettings(next: Settings) {
@@ -157,17 +292,18 @@ export default function App() {
       next.calendarId !== prev.calendarId ||
       next.urgentHours !== prev.urgentHours ||
       next.importanceThreshold !== prev.importanceThreshold;
-    if (!affectsEvents) return;
-    const synced = tasksRef.current.filter((t) => t.calendarEventId).map((t) => ({ ...t, calendarDirty: true }));
-    if (synced.length === 0) return;
-    setTasks((list) => list.map((t) => (t.calendarEventId ? { ...t, calendarDirty: true } : t)));
-    if (hasValidToken()) synced.forEach((t) => syncTask(t, false));
+    if (affectsEvents && tasksRef.current.some((t) => t.calendarEventId)) {
+      commitTasks(tasksRef.current.map((t) => (t.calendarEventId ? { ...t, calendarDirty: true } : t)));
+    }
+    const turnedOn = next.autoSync && !prev.autoSync;
+    if (next.autoSync && (affectsEvents || turnedOn)) void syncPending(false);
   }
 
   async function handleSignIn(next: Settings, hint?: string) {
     setSigningIn(true);
     try {
       const acc = await signIn(hint);
+      accountRef.current = acc;
       setAccount(acc);
       setConnected(true);
       if (acc.calendars.length === 0) {
@@ -181,6 +317,7 @@ export default function App() {
       const keep = acc.calendars.some((c) => c.id === next.calendarId);
       applySettings({ ...next, calendarId: keep ? next.calendarId : acc.calendars[0].id });
       setToast({ kind: 'ok', text: `Đã đăng nhập ${acc.email}.` });
+      if (settingsRef.current.autoSync) void syncPending(false);
     } catch (err) {
       setConnected(hasValidToken());
       setToast({ kind: 'error', text: (err as Error).message });
@@ -191,28 +328,37 @@ export default function App() {
 
   function handleSignOut() {
     signOut();
+    accountRef.current = null;
     setAccount(null);
     setConnected(false);
   }
 
-  /** Sửa một công việc; nếu đã có trên lịch thì đánh dấu cần cập nhật và đồng bộ ngầm khi có thể */
+  /** Sửa một công việc; đang bật gửi tự động thì gửi ngầm lên lịch nếu phiên Google còn hạn */
   function updateTask(id: string, change: (task: Task) => Task) {
     const current = tasksRef.current.find((t) => t.id === id);
     if (!current) return;
     let updated = change(current);
     if (updated.calendarEventId) updated = { ...updated, calendarDirty: true };
-    setTasks((list) => list.map((t) => (t.id === id ? updated : t)));
-    if (updated.calendarEventId && hasValidToken()) syncTask(updated, false);
+    commitTasks(tasksRef.current.map((t) => (t.id === id ? updated : t)));
+    const shouldSend = updated.calendarEventId || !isDone(updated);
+    if (settingsRef.current.autoSync && calendarReadyNow() && shouldSend && hasValidToken()) {
+      void syncTask(id, false);
+    }
   }
 
   function saveTask(task: Task, wantCalendar: boolean) {
     const exists = tasksRef.current.some((t) => t.id === task.id);
     const saved: Task = task.calendarEventId ? { ...task, calendarDirty: true } : task;
-    setTasks((list) => (exists ? list.map((t) => (t.id === task.id ? saved : t)) : [...list, saved]));
+    commitTasks(exists ? tasksRef.current.map((t) => (t.id === task.id ? saved : t)) : [...tasksRef.current, saved]);
     setForm({ open: false });
 
+    if (settingsRef.current.autoSync) {
+      // Bấm Lưu là thao tác của người dùng nên được phép mở cửa sổ đăng nhập lại nếu cần
+      if (calendarReady && (saved.calendarEventId || !isDone(saved))) void syncTask(saved.id, true);
+      return;
+    }
     if (wantCalendar && calendarReady) {
-      syncTask(saved, true);
+      void syncTask(saved.id, true);
     } else if (!wantCalendar && task.calendarEventId) {
       if (window.confirm('Bạn đã bỏ chọn nhắc nhở. Xoá sự kiện này khỏi Google Calendar?')) {
         removeEvent(task);
@@ -225,8 +371,8 @@ export default function App() {
     setSyncing(task.id, true);
     try {
       await deleteEvent(task, settings, account?.email);
-      setTasks((list) =>
-        list.map((t) =>
+      commitTasks(
+        tasksRef.current.map((t) =>
           t.id === task.id
             ? { ...t, calendarEventId: undefined, calendarId: undefined, calendarSyncedAt: undefined, calendarDirty: false }
             : t
@@ -253,45 +399,11 @@ export default function App() {
         setToast({ kind: 'error', text: `Đã xoá công việc nhưng chưa xoá được sự kiện: ${(err as Error).message}` });
       }
     }
-    setTasks((list) => list.filter((t) => t.id !== task.id));
+    commitTasks(tasksRef.current.filter((t) => t.id !== task.id));
   }
 
-  const dirtyTasks = tasks.filter((t) => t.calendarEventId && t.calendarDirty);
-  /** Việc chưa hoàn thành, cộng việc đã xong mà sự kiện trên lịch chưa cập nhật (để đổi thành ✅ và bỏ nhắc) */
-  const bulkTargets = tasks.filter((t) => !isDone(t) || (t.calendarEventId && t.calendarDirty));
-
-  /** Gửi tất cả lên Google Calendar: đăng nhập (nếu cần) một lần rồi gửi lần lượt từng việc */
-  async function syncAll() {
-    const ids = bulkTargets.map((t) => t.id);
-    if (ids.length === 0 || bulk) return;
-    try {
-      await getAccessToken(true, accountRef.current?.email);
-      setConnected(true);
-    } catch (err) {
-      setConnected(hasValidToken());
-      setToast({ kind: 'error', text: (err as Error).message });
-      return;
-    }
-    const failed: string[] = [];
-    setBulk({ done: 0, total: ids.length });
-    for (let i = 0; i < ids.length; i++) {
-      const task = tasksRef.current.find((t) => t.id === ids[i]);
-      if (task && !(await syncTask(task, false))) failed.push(task.title);
-      setBulk({ done: i + 1, total: ids.length });
-    }
-    setBulk(null);
-    const sent = ids.length - failed.length;
-    if (failed.length === 0) {
-      setToast({ kind: 'ok', text: `Đã gửi ${sent} công việc lên Google Calendar.` });
-    } else {
-      const names = failed.slice(0, 3).map((n) => `"${n}"`).join(', ');
-      const more = failed.length > 3 ? ` và ${failed.length - 3} việc khác` : '';
-      setToast({
-        kind: 'error',
-        text: `Đã gửi ${sent}/${ids.length} việc. Chưa gửi được ${names}${more}, hãy thử lại.`,
-      });
-    }
-  }
+  const pendingTasks = pendingOf(tasks);
+  const syncedCount = tasks.filter((t) => t.calendarEventId).length;
 
   function renderCard(task: Task) {
     return (
@@ -323,7 +435,7 @@ export default function App() {
         }
         onEdit={(t) => setForm({ open: true, task: t })}
         onDelete={deleteTask}
-        onSync={(t) => syncTask(t, true)}
+        onSync={(t) => void syncTask(t.id, true)}
       />
     );
   }
@@ -366,16 +478,10 @@ export default function App() {
               {signingIn ? 'Đang đăng nhập…' : 'Đăng nhập Google'}
             </button>
           )}
-          {calendarReady && (
-            <button
-              type="button"
-              disabled={bulk !== null || bulkTargets.length === 0}
-              onClick={syncAll}
-              className="rounded-lg px-3 py-2 text-sm text-indigo-700 hover:bg-indigo-50 disabled:opacity-40 disabled:hover:bg-transparent"
-              title="Gửi mọi công việc chưa hoàn thành lên Google Calendar (và cập nhật các sự kiện đã thay đổi), kèm các mốc nhắc"
-            >
-              {bulk ? `Đang gửi ${bulk.done}/${bulk.total}…` : '📅 Gửi tất cả lên lịch'}
-            </button>
+          {bulk && (
+            <span className="text-xs text-slate-500" role="status">
+              {bulk.action === 'send' ? 'Đang gửi lên lịch' : 'Đang xoá sự kiện'} {bulk.done}/{bulk.total}…
+            </span>
           )}
           <button
             type="button"
@@ -422,17 +528,18 @@ export default function App() {
           </div>
         )}
 
-        {dirtyTasks.length > 0 && !connected && calendarReady && (
+        {calendarReady && settings.autoSync && pendingTasks.length > 0 && !bulk && syncingIds.size === 0 && (
           <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-sm flex flex-wrap items-center gap-2">
-            <span className="flex-1">{dirtyTasks.length} việc đã thay đổi nhưng lịch chưa được cập nhật.</span>
+            <span className="flex-1">
+              {pendingTasks.length} việc chưa được gửi lên Google Calendar
+              {connected ? '.' : ' vì phiên đăng nhập Google đã hết hạn.'}
+            </span>
             <button
               type="button"
-              onClick={async () => {
-                for (const t of dirtyTasks) await syncTask(t, true);
-              }}
+              onClick={() => void syncPending(true)}
               className="rounded-lg bg-white border border-amber-300 px-3 py-1 font-medium hover:bg-amber-100"
             >
-              Đăng nhập lại & cập nhật lịch
+              {connected ? 'Gửi lại' : 'Đăng nhập lại để gửi'}
             </button>
           </div>
         )}
@@ -454,7 +561,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setTasks(sampleTasks())}
+                onClick={() => commitTasks(sampleTasks())}
                 className="rounded-lg px-4 py-2 text-sm hover:bg-slate-100"
               >
                 Xem ví dụ
@@ -495,6 +602,7 @@ export default function App() {
           calendarTarget={
             calendarReady && account && selectedCalendar ? `lịch "${selectedCalendar.summary}" của ${account.email}` : null
           }
+          autoSync={settings.autoSync}
           onCancel={() => setForm({ open: false })}
           onSave={saveTask}
         />
@@ -506,7 +614,10 @@ export default function App() {
           googleEnabled={googleEnabled}
           account={account}
           connected={connected}
-          busy={signingIn}
+          busy={signingIn || bulk !== null}
+          syncedCount={syncedCount}
+          deleteProgress={bulk?.action === 'delete' ? bulk : null}
+          onDeleteAll={() => void deleteAllEvents()}
           onSignIn={handleSignIn}
           onSignOut={handleSignOut}
           onSave={applySettings}
