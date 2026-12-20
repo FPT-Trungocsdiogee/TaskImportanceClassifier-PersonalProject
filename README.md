@@ -18,7 +18,8 @@ Dữ liệu lưu trong trình duyệt (localStorage).
 
 ## Nhắc nhở sang Samsung Calendar qua tài khoản Google
 
-Người dùng bấm **Đăng nhập Google** (góc trên hoặc trong Cài đặt) và chọn tài khoản. App kiểm tra tài khoản có
+Khi app đã có Client ID (xem bước 1 bên dưới), người dùng bấm **Đăng nhập Google** (góc trên hoặc trong Cài đặt)
+và chọn tài khoản. App kiểm tra tài khoản có
 Google Calendar ghi được không:
 
 - **Có:** hiện danh sách lịch để chọn (mặc định là lịch chính), từ đó gửi nhắc nhở vào lịch đã chọn.
@@ -36,6 +37,10 @@ Mỗi công việc được gửi lên **Google Calendar** thành một sự ki�
 Sửa công việc hoặc tích checklist thì sự kiện được cập nhật; hoàn thành thì sự kiện đổi thành ✅ và bỏ nhắc nhở;
 xoá công việc thì xoá luôn sự kiện. Đổi sang lịch khác thì các sự kiện đã gửi được chuyển sang lịch mới.
 Samsung Calendar đồng bộ tài khoản Google nên nhắc nhở hiện trên điện thoại.
+
+Nút **📅 Gửi tất cả lên lịch** trên thanh trên cùng (hiện sau khi đăng nhập) gửi mọi công việc chưa hoàn thành lên
+Google Calendar trong một lần bấm, đồng thời cập nhật các sự kiện đã thay đổi. Việc đã có trên lịch được cập nhật,
+không tạo bản trùng. Nút hiện tiến độ (ví dụ "Đang gửi 2/5…") và báo việc nào chưa gửi được.
 
 Chưa đăng nhập thì nút 📅 trên mỗi thẻ mở link "Thêm vào Google Calendar" thay thế; cách này không cần đăng nhập nhưng
 chỉ dùng nhắc nhở mặc định của lịch.
@@ -71,7 +76,7 @@ người dùng cuối không phải nhập gì.
    và `http://localhost:3000` nếu chạy trên máy.
 5. Dán Client ID (dạng `...apps.googleusercontent.com`) vào [`config.ts`](config.ts):
    `export const GOOGLE_CLIENT_ID = '...';`
-   (Để trống thì phần Cài đặt hiện ô nhập Client ID, tiện để chạy thử.)
+   Để trống thì app ẩn toàn bộ phần đăng nhập Google; các nút tải file .ics vẫn dùng được.
 
 Ở chế độ Testing, Google hiện cảnh báo "app chưa được xác minh": bấm *Tiếp tục*. Muốn mọi tài khoản Google đều đăng nhập
 được mà không có cảnh báo, cần gửi app cho Google xác minh (Publish app) vì quyền Lịch là quyền nhạy cảm.
