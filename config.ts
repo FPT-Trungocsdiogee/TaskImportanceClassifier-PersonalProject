@@ -3,6 +3,6 @@
  *
  * Người quản lý app điền MỘT LẦN trước khi deploy. Sau đó người dùng chỉ cần bấm
  * "Đăng nhập bằng Google" và chọn tài khoản, không phải nhập gì thêm.
- * Để trống thì app ẩn phần đăng nhập Google; các nút tải file .ics vẫn dùng được.
+ * Để trống thì phần Cài đặt sẽ hiện ô nhập Client ID (dùng khi chạy thử).
  */
-export const GOOGLE_CLIENT_ID = '';
+export const GOOGLE_CLIENT_ID = '315747490647-n94olhqupl5hfqe9kpmn3gsg8k0ve2lo.apps.googleusercontent.com';

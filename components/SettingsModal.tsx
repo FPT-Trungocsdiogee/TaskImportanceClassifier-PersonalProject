@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { GoogleAccount, Settings } from '../types';
+import { isClientIdBuiltIn } from '../services/googleCalendar';
 
 interface Props {
   settings: Settings;
-  /** config.ts có Client ID hay không; không có thì ẩn phần đăng nhập Google */
-  googleEnabled: boolean;
   account: GoogleAccount | null;
   connected: boolean;
   busy: boolean;
@@ -25,19 +24,11 @@ function GoogleLogo() {
   );
 }
 
-export default function SettingsModal({
-  settings,
-  googleEnabled,
-  account,
-  connected,
-  busy,
-  onSignIn,
-  onSignOut,
-  onSave,
-  onClose,
-}: Props) {
+export default function SettingsModal({ settings, account, connected, busy, onSignIn, onSignOut, onSave, onClose }: Props) {
+  const builtIn = isClientIdBuiltIn();
   const [urgentHours, setUrgentHours] = useState(String(settings.urgentHours));
   const [threshold, setThreshold] = useState(String(settings.importanceThreshold));
+  const [clientId, setClientId] = useState(settings.googleClientId);
   const [calendarId, setCalendarId] = useState(settings.calendarId);
 
   // Sau khi đăng nhập, App có thể tự chọn lịch mặc định
@@ -49,10 +40,12 @@ export default function SettingsModal({
     return {
       urgentHours: Number.isFinite(hours) && hours > 0 ? hours : settings.urgentHours,
       importanceThreshold: Number.isFinite(thr) ? Math.max(-10, Math.min(9, Math.round(thr))) : settings.importanceThreshold,
+      googleClientId: clientId.trim(),
       calendarId,
     };
   }
 
+  const canSignIn = builtIn || Boolean(clientId.trim());
   const noCalendar = account !== null && account.calendars.length === 0;
 
   return (
@@ -66,13 +59,13 @@ export default function SettingsModal({
         </div>
 
         <section className="space-y-3">
-          <h3 className="text-sm font-semibold text-slate-700">Nhắc nhở sang Samsung Calendar</h3>
+          <h3 className="text-sm font-semibold text-slate-700">Tài khoản Google (nhắc nhở sang Samsung Calendar)</h3>
 
-          {googleEnabled && !account && (
+          {!account && (
             <div className="space-y-2">
               <button
                 type="button"
-                disabled={busy}
+                disabled={!canSignIn || busy}
                 onClick={() => {
                   const next = collect();
                   onSave(next);
@@ -90,7 +83,7 @@ export default function SettingsModal({
             </div>
           )}
 
-          {googleEnabled && account && (
+          {account && (
             <div className="rounded-xl border border-slate-200 p-3 space-y-3">
               <div className="flex items-center gap-3">
                 {account.picture ? (
@@ -163,30 +156,37 @@ export default function SettingsModal({
 
           <details className="text-xs text-slate-600 rounded-lg bg-slate-50 p-3">
             <summary className="cursor-pointer font-medium">Hiện nhắc nhở trên Samsung Calendar</summary>
-            {googleEnabled ? (
-              <ol className="mt-2 list-decimal pl-4 space-y-1">
-                <li>
-                  Trên điện thoại: <b>Cài đặt → Tài khoản và sao lưu → Quản lý tài khoản →</b> chọn tài khoản Google vừa đăng
-                  nhập <b>→ Đồng bộ tài khoản</b>, bật <b>Lịch</b>.
-                </li>
-                <li>
-                  Mở <b>Samsung Calendar → ☰</b>, bật hiển thị lịch đã chọn ở trên.
-                </li>
-                <li>
-                  Hoặc không cần đăng nhập: bấm <b>📥 Tải .ics</b> rồi mở file bằng Samsung Calendar.
-                </li>
-              </ol>
-            ) : (
-              <p className="mt-2">
-                Bấm <b>📥 Tải .ics</b> trên một thẻ (hoặc <b>📥 Tải tất cả .ics</b> ở thanh trên), mở file vừa tải trên điện
-                thoại, chọn <b>Samsung Calendar</b> rồi bấm <b>Lưu</b>.
-              </p>
-            )}
+            <ol className="mt-2 list-decimal pl-4 space-y-1">
+              <li>
+                Trên điện thoại: <b>Cài đặt → Tài khoản và sao lưu → Quản lý tài khoản →</b> chọn tài khoản Google vừa đăng
+                nhập <b>→ Đồng bộ tài khoản</b>, bật <b>Lịch</b>.
+              </li>
+              <li>
+                Mở <b>Samsung Calendar → ☰</b>, bật hiển thị lịch đã chọn ở trên.
+              </li>
+            </ol>
             <p className="mt-2">
               Mỗi công việc thành một sự kiện tại thời điểm deadline, kèm nhắc nhở lúc việc chuyển sang nhóm khẩn cấp và trước
               hạn (1 ngày, 3 giờ, 30 phút với việc quan trọng; 1 giờ với việc ít quan trọng).
             </p>
           </details>
+
+          {!builtIn && (
+            <details className="text-xs text-slate-600 rounded-lg bg-slate-50 p-3" open={!clientId}>
+              <summary className="cursor-pointer font-medium">Dành cho người quản lý app: Google Client ID</summary>
+              <p className="mt-2">
+                Nút đăng nhập cần một OAuth Client ID loại <b>Web application</b> có{' '}
+                <b>Authorized JavaScript origins</b> là <code className="bg-white px-1">{window.location.origin}</code>. Điền
+                vào <code className="bg-white px-1">config.ts</code> trước khi deploy để người dùng không phải nhập ô này.
+              </p>
+              <input
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+                placeholder="xxxxxxxx.apps.googleusercontent.com"
+                className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+              />
+            </details>
+          )}
         </section>
 
         <section className="space-y-3">

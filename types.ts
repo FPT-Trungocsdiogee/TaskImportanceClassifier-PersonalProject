@@ -48,6 +48,8 @@ export interface Settings {
   urgentHours: number;
   /** Điểm quan trọng lớn hơn ngưỡng này thì coi là quan trọng */
   importanceThreshold: number;
+  /** Client ID nhập tay, chỉ dùng khi config.ts để trống */
+  googleClientId: string;
   /** Lịch nhận nhắc nhở */
   calendarId: string;
 }
@@ -55,5 +57,6 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   urgentHours: 48,
   importanceThreshold: 0,
+  googleClientId: '',
   calendarId: 'primary',
 };

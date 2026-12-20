@@ -8,8 +8,7 @@ import {
   deleteEvent,
   hasValidToken,
   loadGis,
-  getAccessToken,
-  isGoogleLoginEnabled,
+  resolveClientId,
   signIn,
   signOut,
   upsertEvent,
@@ -53,7 +52,6 @@ export default function App() {
   const [syncingIds, setSyncingIds] = useState<Set<string>>(() => new Set());
   const [connected, setConnected] = useState(hasValidToken());
   const [signingIn, setSigningIn] = useState(false);
-  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
 
   const tasksRef = useRef(tasks);
@@ -63,9 +61,9 @@ export default function App() {
   const accountRef = useRef(account);
   accountRef.current = account;
 
-  const googleEnabled = isGoogleLoginEnabled();
+  const clientId = resolveClientId(settings);
   const selectedCalendar = account?.calendars.find((c) => c.id === settings.calendarId) ?? null;
-  const calendarReady = Boolean(googleEnabled && account && selectedCalendar);
+  const calendarReady = Boolean(clientId && account && selectedCalendar);
 
   // Phân loại lại theo thời gian thực
   useEffect(() => {
@@ -84,8 +82,8 @@ export default function App() {
 
   // Tải sẵn thư viện Google để cửa sổ đăng nhập mở ngay khi bấm (tránh bị chặn popup)
   useEffect(() => {
-    if (googleEnabled) loadGis().catch(() => {});
-  }, [googleEnabled]);
+    if (clientId) loadGis().catch(() => {});
+  }, [clientId]);
 
   useEffect(() => {
     if (!toast) return;
@@ -109,9 +107,8 @@ export default function App() {
       return next;
     });
 
-  /** Gửi một công việc lên lịch; trả về true nếu thành công */
   const syncTask = useCallback(
-    async (task: Task, interactive: boolean): Promise<boolean> => {
+    async (task: Task, interactive: boolean) => {
       setSyncing(task.id, true);
       const sentKey = contentKey(task);
       try {
@@ -136,11 +133,9 @@ export default function App() {
         );
         setConnected(true);
         if (interactive) setToast({ kind: 'ok', text: `Đã gửi "${task.title}" lên Google Calendar.` });
-        return true;
       } catch (err) {
         setConnected(hasValidToken());
         if (interactive) setToast({ kind: 'error', text: (err as Error).message });
-        return false;
       } finally {
         setSyncing(task.id, false);
       }
@@ -167,7 +162,7 @@ export default function App() {
   async function handleSignIn(next: Settings, hint?: string) {
     setSigningIn(true);
     try {
-      const acc = await signIn(hint);
+      const acc = await signIn(resolveClientId(next), hint);
       setAccount(acc);
       setConnected(true);
       if (acc.calendars.length === 0) {
@@ -241,7 +236,7 @@ export default function App() {
   }
 
   async function deleteTask(task: Task) {
-    const withEvent = Boolean(task.calendarEventId && googleEnabled && account);
+    const withEvent = Boolean(task.calendarEventId && clientId && account);
     const message = withEvent
       ? `Xoá "${task.title}" và cả sự kiện nhắc nhở trên Google Calendar?`
       : `Xoá "${task.title}"?`;
@@ -257,41 +252,6 @@ export default function App() {
   }
 
   const dirtyTasks = tasks.filter((t) => t.calendarEventId && t.calendarDirty);
-  /** Việc chưa hoàn thành, cộng việc đã xong mà sự kiện trên lịch chưa cập nhật (để đổi thành ✅ và bỏ nhắc) */
-  const bulkTargets = tasks.filter((t) => !isDone(t) || (t.calendarEventId && t.calendarDirty));
-
-  /** Gửi tất cả lên Google Calendar: đăng nhập (nếu cần) một lần rồi gửi lần lượt từng việc */
-  async function syncAll() {
-    const ids = bulkTargets.map((t) => t.id);
-    if (ids.length === 0 || bulk) return;
-    try {
-      await getAccessToken(true, accountRef.current?.email);
-      setConnected(true);
-    } catch (err) {
-      setConnected(hasValidToken());
-      setToast({ kind: 'error', text: (err as Error).message });
-      return;
-    }
-    const failed: string[] = [];
-    setBulk({ done: 0, total: ids.length });
-    for (let i = 0; i < ids.length; i++) {
-      const task = tasksRef.current.find((t) => t.id === ids[i]);
-      if (task && !(await syncTask(task, false))) failed.push(task.title);
-      setBulk({ done: i + 1, total: ids.length });
-    }
-    setBulk(null);
-    const sent = ids.length - failed.length;
-    if (failed.length === 0) {
-      setToast({ kind: 'ok', text: `Đã gửi ${sent} công việc lên Google Calendar.` });
-    } else {
-      const names = failed.slice(0, 3).map((n) => `"${n}"`).join(', ');
-      const more = failed.length > 3 ? ` và ${failed.length - 3} việc khác` : '';
-      setToast({
-        kind: 'error',
-        text: `Đã gửi ${sent}/${ids.length} việc. Chưa gửi được ${names}${more}, hãy thử lại.`,
-      });
-    }
-  }
 
   function renderCard(task: Task) {
     return (
@@ -338,7 +298,7 @@ export default function App() {
               Khẩn cấp: còn ≤ {settings.urgentHours} giờ đến deadline · Quan trọng: điểm &gt; {settings.importanceThreshold}
             </p>
           </div>
-          {googleEnabled && account && (
+          {account ? (
             <button
               type="button"
               onClick={() => setShowSettings(true)}
@@ -355,26 +315,14 @@ export default function App() {
               <span className="max-w-[10rem] truncate">{account.email}</span>
               <span className={connected && selectedCalendar ? 'text-emerald-600' : 'text-slate-400'}>●</span>
             </button>
-          )}
-          {googleEnabled && !account && (
+          ) : (
             <button
               type="button"
               disabled={signingIn}
-              onClick={() => handleSignIn(settings)}
+              onClick={() => (clientId ? handleSignIn(settings) : setShowSettings(true))}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
             >
               {signingIn ? 'Đang đăng nhập…' : 'Đăng nhập Google'}
-            </button>
-          )}
-          {calendarReady && (
-            <button
-              type="button"
-              disabled={bulk !== null || bulkTargets.length === 0}
-              onClick={syncAll}
-              className="rounded-lg px-3 py-2 text-sm text-indigo-700 hover:bg-indigo-50 disabled:opacity-40 disabled:hover:bg-transparent"
-              title="Gửi mọi công việc chưa hoàn thành lên Google Calendar (và cập nhật các sự kiện đã thay đổi), kèm các mốc nhắc"
-            >
-              {bulk ? `Đang gửi ${bulk.done}/${bulk.total}…` : '📅 Gửi tất cả lên lịch'}
             </button>
           )}
           <button
@@ -503,7 +451,6 @@ export default function App() {
       {showSettings && (
         <SettingsModal
           settings={settings}
-          googleEnabled={googleEnabled}
           account={account}
           connected={connected}
           busy={signingIn}
