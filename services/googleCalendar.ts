@@ -27,13 +27,13 @@ const USERINFO_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
 let gisPromise: Promise<void> | null = null;
 let token: { value: string; expiresAt: number } | null = null;
 
-/** Client ID trong config.ts được ưu tiên; nếu trống thì dùng ô nhập trong Cài đặt */
-export function resolveClientId(settings: Settings): string {
-  return (GOOGLE_CLIENT_ID || settings.googleClientId).trim();
+function clientId(): string {
+  return GOOGLE_CLIENT_ID.trim();
 }
 
-export function isClientIdBuiltIn(): boolean {
-  return Boolean(GOOGLE_CLIENT_ID.trim());
+/** Đăng nhập Google chỉ bật khi config.ts có Client ID; nếu không, app ẩn phần này và chỉ dùng file .ics */
+export function isGoogleLoginEnabled(): boolean {
+  return Boolean(clientId());
 }
 
 export function loadGis(): Promise<void> {
@@ -63,13 +63,13 @@ export function hasValidToken(): boolean {
  * hint = email đã đăng nhập trước đó: Google chọn sẵn tài khoản, thường đóng ngay mà không hỏi lại.
  * Không có hint: cho người dùng chọn tài khoản.
  */
-async function requestToken(clientId: string, hint?: string): Promise<string> {
-  if (!clientId) throw new Error('App chưa được cấu hình Google Client ID.');
+async function requestToken(hint?: string): Promise<string> {
+  if (!isGoogleLoginEnabled()) throw new Error('App chưa bật đăng nhập Google.');
   await loadGis();
   return new Promise((resolve, reject) => {
     const oauth2 = window.google.accounts.oauth2;
     const client = oauth2.initTokenClient({
-      client_id: clientId,
+      client_id: clientId(),
       scope: SCOPES,
       include_granted_scopes: true,
       ...(hint ? { hint } : {}),
@@ -108,10 +108,10 @@ async function requestToken(clientId: string, hint?: string): Promise<string> {
  * Lấy access token. interactive = false thì chỉ dùng token còn hạn (không mở cửa sổ),
  * dùng cho đồng bộ ngầm khi người dùng tích checklist.
  */
-export async function getAccessToken(clientId: string, interactive: boolean, hint?: string): Promise<string> {
+export async function getAccessToken(interactive: boolean, hint?: string): Promise<string> {
   if (hasValidToken()) return token!.value;
   if (!interactive) throw new Error('Phiên đăng nhập Google đã hết hạn.');
-  return requestToken(clientId, hint);
+  return requestToken(hint);
 }
 
 async function apiFetch(url: string, accessToken: string, init: RequestInit = {}): Promise<Response> {
@@ -155,9 +155,9 @@ async function fetchWritableCalendars(accessToken: string): Promise<CalendarInfo
 }
 
 /** Đăng nhập (hoặc đăng nhập lại) và kiểm tra tài khoản có Google Calendar hay không */
-export async function signIn(clientId: string, hint?: string): Promise<GoogleAccount> {
+export async function signIn(hint?: string): Promise<GoogleAccount> {
   token = null;
-  const accessToken = await requestToken(clientId, hint);
+  const accessToken = await requestToken(hint);
   const userResp = await apiFetch(USERINFO_URL, accessToken);
   if (!userResp.ok) throw new Error(`Không đọc được thông tin tài khoản: ${await errorText(userResp)}`);
   const user = await userResp.json();
@@ -206,7 +206,7 @@ export async function upsertEvent(
   interactive: boolean,
   hint?: string
 ): Promise<{ eventId: string; calendarId: string }> {
-  const accessToken = await getAccessToken(resolveClientId(settings), interactive, hint);
+  const accessToken = await getAccessToken(interactive, hint);
   const target = settings.calendarId || 'primary';
   const body = JSON.stringify(buildEvent(task, settings));
 
@@ -244,7 +244,7 @@ export async function upsertEvent(
 
 export async function deleteEvent(task: Task, settings: Settings, hint?: string): Promise<void> {
   if (!task.calendarEventId) return;
-  const accessToken = await getAccessToken(resolveClientId(settings), true, hint);
+  const accessToken = await getAccessToken(true, hint);
   const resp = await apiFetch(
     `${eventsUrl(task.calendarId || 'primary')}/${encodeURIComponent(task.calendarEventId)}`,
     accessToken,
