@@ -1,0 +1,5 @@
+{
+  "name": "Ma trận Eisenhower",
+  "description": "Phân loại công việc theo ma trận Eisenhower dựa trên thời gian còn lại đến deadline và mức độ quan trọng (-10 đến 10), gửi nhắc nhở sang Google Calendar để đồng bộ với Samsung Calendar.",
+  "requestFramePermissions": []
+}
