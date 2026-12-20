@@ -1,5 +1,7 @@
 # Ma trận Eisenhower
 
+**👉 Trải nghiệm ngay: <https://taskimportanceclassifier.ai.studio/>**
+
 App phân loại công việc theo ma trận Eisenhower:
 
 - **Khẩn cấp**: còn ≤ 48 giờ đến deadline (chỉnh được trong Cài đặt). Việc quá hạn luôn là khẩn cấp.
@@ -65,7 +67,7 @@ người dùng cuối không phải nhập gì.
    `.../auth/calendar.events` và `.../auth/calendar.calendarlist.readonly`.
    Khi còn ở chế độ **Testing**, thêm email của từng người dùng vào **Test users** (tối đa 100 người).
 4. **APIs & Services → Credentials → Create credentials → OAuth client ID**, loại **Web application**.
-   Trong **Authorized JavaScript origins**, thêm địa chỉ app sau khi deploy (ví dụ `https://ten-app-xxxx.run.app`)
+   Trong **Authorized JavaScript origins**, thêm địa chỉ app sau khi deploy (bản hiện tại: `https://taskimportanceclassifier.ai.studio`)
    và `http://localhost:3000` nếu chạy trên máy.
 5. Dán Client ID (dạng `...apps.googleusercontent.com`) vào [`config.ts`](config.ts):
    `export const GOOGLE_CLIENT_ID = '...';`
@@ -85,9 +87,9 @@ người dùng cuối không phải nhập gì.
 Mã nguồn theo cấu trúc app của AI Studio Build (`index.html`, `index.tsx`, `App.tsx`, `metadata.json`, React + TypeScript, Tailwind qua CDN), không cần Gemini API key.
 
 1. Mở <https://aistudio.google.com>, vào **Build**, tạo app mới.
-2. Trong tab **Code**, tạo các file và thư mục giống hệt thư mục này (bỏ qua `node_modules`, `dist`, `package-lock.json`, `utils/classify.test.ts`) rồi dán nội dung vào.
+2. Trong tab **Code**, tạo các file và thư mục giống hệt thư mục này (bỏ qua `node_modules`, `dist`, `package-lock.json`, các file `utils/*.test.ts`) rồi dán nội dung vào.
    Nếu tài khoản của bạn có tuỳ chọn tải lên file zip hoặc nối GitHub, dùng cách đó sẽ nhanh hơn.
-3. Bấm **Deploy** (Deploy app → Cloud Run). AI Studio trả về một địa chỉ `https://...run.app`.
+3. Bấm **Deploy** (Deploy app → Cloud Run). AI Studio trả về địa chỉ của app (bản hiện tại: <https://taskimportanceclassifier.ai.studio/>).
 4. Thêm địa chỉ đó vào **Authorized JavaScript origins** của OAuth Client ID (bước 1.4 ở trên).
 
 Lưu ý: cửa sổ xem trước bên trong AI Studio chạy trong iframe với địa chỉ tạm, nên đăng nhập Google ở đó thường không chạy.
